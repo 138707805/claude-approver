@@ -66,7 +66,7 @@ jobs:
           name: claude-approver-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
 
-      - name: Notice: release signing key not configured
+      - name: "Notice: release signing key not configured"
         if: env.ANDROID_KEYSTORE_BASE64 == ''
         run: echo "::notice::ANDROID_KEYSTORE_BASE64 secret is not set; skipped the signed release build and only building the debug test APK."
 
