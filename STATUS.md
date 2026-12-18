@@ -46,6 +46,15 @@ ntfy.sh(무료 중계 서비스)로 구성.
   내려받아 빌드본과 해시가 같은지 확인함)
 - 로컬 소스 경로: `/home/user/claude-approver`
 
+## 2026-12-18 보안 조치
+
+- PR #2(스쿼시 `d97b942`) 병합: 공개 `android/debug.keystore` 제거·폐기, 자동 승인 새 설치
+  기본값 off(`autoApproveMode === true`일 때만), 고위험 요청은 allowlist에 있어도 항상
+  확인, Write/Edit "항상 허용" 서명을 입력 전체 JSON으로 강화.
+- PR #1(스쿼시 `385bc7f`) 병합: `AGENTS.md`·`CLAUDE.md`·`docs/AI_COLLABORATION.md` 추가.
+- `build-apk.yml`에 GitHub Secrets 기반 서명 릴리스 빌드 추가(비밀정보 없으면 debug 테스트
+  APK만 빌드). 키 생성·Secret 이름은 README "서명된 릴리스 빌드 설정" 참고.
+
 ## 아키텍처
 
 - **PC → 폰**: Claude Code `PreToolUse`/`Stop`/`StopFailure`/`Notification` 훅
@@ -85,7 +94,8 @@ claude-approver/
     usage.js                  ~/.claude/projects/**/*.jsonl 파싱해 토큰 사용량 집계
     setup.js                  설정 스크립트 (재실행해도 안전 — 기존 훅 지우고 재등록)
   android/                    Kotlin/Gradle 프로젝트
-    debug.keystore             고정 서명 키 (재생성 금지 — 하면 기존 설치와 업데이트 호환 깨짐)
+    (서명 키)                  debug.keystore는 2026-10-22 PR #2에서 폐기·삭제(공개 유출).
+                               릴리스 서명은 저장소 밖 비공개 키 + GitHub Secrets(ANDROID_KEYSTORE_*)
     app/src/main/java/com/claudeapprover/
       service/RelayService.kt        foreground service, 알림 표시, 20초 조용한 정정창(undo) 로직
                                       + 데몬 하트비트 폴링(v1.11)
@@ -128,7 +138,7 @@ claude-approver/
   publish해두고, PC 훅은 매 요청마다(빠른 폴링, 수 초 이내 실패 시 폴백)
   그 토픽에서 최신 값을 가져와 판단한다. 폰이 한 번도 스위치를 안 건드렸거나
   ntfy 캐시(기본 12시간)가 만료됐으면 `~/.claude/claude-approver.json`의
-  `autoApproveMode` 값으로 대체한다(필드가 없으면 기본 true). PC 훅은
+  `autoApproveMode` 값으로 대체한다(2026-10-22 PR #2 이후 기본 false — `true`일 때만 자동 허용). PC 훅은
   폰에서 가져온 최신 값을 이 파일에도 다시 저장해두므로, 캐시가 나중에
   사라져도 마지막으로 알려진 값은 남는다.
 - 이건 규칙 기반 필터일 뿐이라 완벽하지 않음 — 애매하면 사람에게 넘기는
@@ -152,7 +162,8 @@ claude-approver/
   `permissions.allow` 1158개가 들어 있는데, 재등록 후에도 온전한지 확인했다
   (setup.js는 자기 훅만 지우고 다시 쓴다).
 - `~/.claude/claude-approver-allowlist.json` — "항상 허용" 기억 목록 (Bash는
-  명령어 전체, Write/Edit는 파일 경로 기준 exact match)
+  명령어 전체, Write/Edit는 입력 전체 JSON 기준 exact match — 2026-10-22 PR #2 이후.
+  고위험 요청은 목록에 있어도 자동 승인하지 않음)
 
 ## 버전 히스토리 (기능 요약)
 
@@ -619,8 +630,11 @@ WOL 기능을 쓰려면 다음이 전제되어 있어야 한다(전부 완료됨
   (`resources.arsc`에서 새 UI 문자열 grep, `AndroidManifest.xml`에서 버전 확인).
   릴리스 링크를 사용자에게 주기 전엔 그 URL로 직접 `curl` 다운로드해서 로컬
   빌드본과 md5가 같은지 비교하면 "예전 APK가 올라갔다"를 확실히 막을 수 있다.
-- `android/debug.keystore`는 절대 재생성하지 말 것 — 재생성하면 기존 설치된
-  앱과 서명이 달라져서 사용자가 다시 삭제 후 설치해야 함.
+- ~~`android/debug.keystore`는 절대 재생성하지 말 것~~ — 2026-10-22 PR #2에서 공개
+  유출 키로 확인되어 저장소에서 제거·폐기함. 새 서명 키는 저장소 밖에서 만들고
+  GitHub Secrets(`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`)로만 넣는다. 새 키로 서명한 APK는
+  기존 설치본 위에 덮어 설치할 수 없어 삭제 후 재설치가 필요하다.
 
 ## 아직 안 한 것 / 앞으로 고려할 만한 것
 

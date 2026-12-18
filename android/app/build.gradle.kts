@@ -15,12 +15,32 @@ android {
         versionName = "1.11"
     }
 
-    // Use a locally generated Android debug key, never a signing key committed to git.
-    // Debug APKs are test builds and cannot safely upgrade an old APK signed by the leaked key.
+    // 서명 키는 저장소에 커밋하지 않는다. 과거 공개 저장소에 있던 debug.keystore는
+    // 유출로 폐기됐다(2026-10-22, PR #2). debug 빌드는 기계마다 새로 만드는 디버그 키를 쓰는
+    // 테스트 전용이고, 릴리스 빌드는 저장소 밖의 비공개 키를 환경 변수로만 받는다.
+    //   CLAUDE_APPROVER_KEYSTORE_FILE / CLAUDE_APPROVER_KEYSTORE_PASSWORD
+    //   CLAUDE_APPROVER_KEY_ALIAS / CLAUDE_APPROVER_KEY_PASSWORD
+    // 환경 변수가 없으면 release는 서명 없는 APK로 빌드된다.
+    val releaseKeystoreFile = System.getenv("CLAUDE_APPROVER_KEYSTORE_FILE")
+    val hasReleaseKey = !releaseKeystoreFile.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(releaseKeystoreFile!!)
+                storePassword = System.getenv("CLAUDE_APPROVER_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CLAUDE_APPROVER_KEY_ALIAS")
+                keyPassword = System.getenv("CLAUDE_APPROVER_KEY_PASSWORD")
+            }
+        }
+    }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseKey) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
