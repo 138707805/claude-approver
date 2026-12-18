@@ -18,8 +18,10 @@ PC 앞에 없어도 휴대폰 알림으로 받아서 그 자리에서 허용/거
 6. 만약 정해진 시간(기본 170초) 안에 휴대폰에서 응답이 없으면, 평소처럼 터미널에
    승인 질문이 그대로 뜹니다. 즉 폰을 못 봐도 아무것도 막히지 않습니다.
 7. 한 번 "허용"한 요청은 PC에 기억됩니다 — 다음에 **완전히 똑같은** 요청이 오면
-   (Bash는 명령어 전체가 같을 때, Write/Edit는 같은 파일일 때) 휴대폰에 묻지 않고
-   바로 자동 승인됩니다. "거부"는 기억하지 않습니다(다음에 또 물어봅니다).
+   (Bash는 명령어 전체가 같을 때, Write/Edit는 입력 내용 전체가 같을 때) 휴대폰에 묻지 않고
+   바로 자동 승인됩니다. 다만 고위험 요청(sudo, 자격증명 파일, CI 워크플로 변경 등)은
+   기억된 항목이어도 자동 승인하지 않고 항상 터미널에서 확인합니다.
+   "거부"는 기억하지 않습니다(다음에 또 물어봅니다).
 8. 실수로 알림을 밀어서 지워버렸어도 괜찮습니다 — 앱을 열어 "최근 요청" 목록에서
    아직 대기 중인 항목을 찾아 그 자리에서 허용/거부할 수 있습니다(여기도 5초
    취소 창이 똑같이 적용됩니다).
@@ -165,6 +167,25 @@ node ~/claude-approver/hook/setup.js
 - 기존 ntfy 페어링 코드는 재생성해 앱과 PC에 다시 연결하는 것이 좋습니다. 이 변경만으로 통신 본문의 인증/종단간 암호화가 추가되는 것은 아닙니다.
 - PC 권한 중계의 자동승인은 새 설치에서 기본 꺼짐으로 바꿨습니다. 이전 설치의 로컬 설정에서 켰다면 직접 꺼야 합니다.
 - 항상 허용 기록은 Write/Edit 대상 파일 경로뿐 아니라 전체 입력 내용까지 비교합니다. 고위험 명령은 항상 PC에서 확인합니다.
+
+### 서명된 릴리스 빌드 설정 (1회, 저장소 관리자)
+
+APK 서명 키는 저장소 밖에서 만들고 GitHub Actions 비밀정보(Secrets)로만 넣습니다.
+
+1. 저장소 밖의 안전한 폴더에서 새 비공개 릴리스 키를 만듭니다:
+   ```bash
+   keytool -genkeypair -v -keystore claude-approver-release.jks -alias claude-approver \
+     -keyalg RSA -keysize 4096 -validity 10000
+   ```
+2. GitHub 저장소 → Settings → Secrets and variables → Actions에서 다음 네 개를 등록합니다:
+   - `ANDROID_KEYSTORE_BASE64` — 키 파일을 base64로 인코딩한 값 (`base64 -w0 claude-approver-release.jks`; macOS: `base64 -i claude-approver-release.jks | tr -d '\n'`)
+   - `ANDROID_KEYSTORE_PASSWORD` — 키 저장소 비밀번호
+   - `ANDROID_KEY_ALIAS` — 키 별칭 (위 예시에서는 `claude-approver`)
+   - `ANDROID_KEY_PASSWORD` — 키 비밀번호
+3. 키 파일과 비밀번호는 저장소에 커밋하지 말고 별도로 백업해 둡니다(`.gitignore`에 `*.keystore`/`*.jks` 등이 포함되어 있습니다).
+4. 설정 뒤 `master` push 또는 Actions 수동 실행(`workflow_dispatch`)을 하면 서명된 릴리스 APK가
+   `claude-approver-release-apk` 아티팩트로 올라오고, 워크플로가 `apksigner`로 서명을 검증합니다.
+   비밀정보가 없으면 릴리스 빌드는 건너뛰고 debug 테스트 APK(`claude-approver-apk`)만 만듭니다.
 
 ## 폴더 구조
 

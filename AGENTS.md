@@ -24,7 +24,7 @@ PC 쪽 Node.js 훅(`hook/`, 외부 의존성 없음)과 안드로이드 앱(`and
 | `hook/daemon.js` | 상시 데몬(수동 실행): PC가 유휴일 때 폰 지시로 `claude -p` 세션 시작 |
 | `hook/notify-common.js`, `hook/usage.js` | 공통 유틸·상태 파일, 토큰 사용량 집계 |
 | `hook/setup.js` | 페어링 코드 생성, `~/.claude/settings.json`에 훅 등록(재실행해도 안전) |
-| `android/` | 안드로이드 앱(Gradle, wrapper 없음). `debug.keystore`는 고정 서명 키 |
+| `android/` | 안드로이드 앱(Gradle, wrapper 없음). 서명 키는 저장소 밖 비공개 키 + GitHub Secrets(`ANDROID_KEYSTORE_*`). 공개됐던 `debug.keystore`는 폐기 |
 | `specs/phone-remote-control/` | v1.11 기능의 요구사항·설계·작업 문서 |
 | `.github/workflows/build-apk.yml` | APK 빌드 (master push, 수동 실행) |
 
@@ -47,7 +47,7 @@ cd android && gradle assembleDebug --no-daemon   # APK 빌드 (JDK 17, Android S
 - ntfy.sh는 공개 무료 서비스다. 메시지에 파일 내용·환경 변수·자격 증명을 싣지 않는다.
   하루 발송 한도가 있으므로 알림이 필요 없는 이벤트는 보내지 않는다(2026-08-25 한도 초과로 승인 요청까지 막힌 적이 있다).
 - 사용자 PC의 `~/.claude/settings.json`과 `~/.claude/claude-approver*.json`은 사용자 데이터다. 테스트로 바꿨다면 반드시 되돌린다.
-- `android/debug.keystore`를 다시 만들거나 바꾸지 않는다. 바꾸면 기존 앱 위에 덮어 설치할 수 없다.
+- 서명 키·비밀번호를 저장소에 커밋하지 않는다. 과거 공개 저장소의 `android/debug.keystore`는 유출로 폐기했다(2026-10-22). 새 키는 GitHub Secrets(`ANDROID_KEYSTORE_BASE64` 등)로만 넣는다.
 - 비밀값(API 키, 토큰, `~/.codex/auth.json`, `.env`)을 커밋·PR·댓글·로그에 남기지 않는다.
 
 ## 작업 규칙 (요약)
@@ -69,10 +69,10 @@ cd android && gradle assembleDebug --no-daemon   # APK 빌드 (JDK 17, Android S
 - 훅이 미설정(페어링 없음)이거나, 자동 허용이 꺼진 상태의 폰 승인 중계가 오류·타임아웃으로 끝났는데
   `permissionDecision: "allow"`가 나가게 되거나, `remoteInputMode`가 꺼져 있는데 데몬이 세션을 시작하게 되면 P0.
   안전한 경로: 결정을 출력하지 않고 끝내 터미널 승인으로 넘긴다. 설정 토픽 조회가 실패하면 로컬 `autoApproveMode`
-  (필드가 없으면 true)로 대체하는 것과, 자동 허용 모드가 위험하지 않은 요청을 허용하는 것은 의도된 동작이다(STATUS.md "자동 허용 모드").
-- `HIGH_RISK_*_PATTERNS`를 빼거나 좁히는 변경, "항상 허용" 기억의 일치 기준(Bash는 명령 전체, Write·Edit는 파일 경로)을
-  넓히는 변경, `ExitPlanMode`를 폰 승인 대상으로 바꾸는 변경은 P1. 안전한 경로: 애매하면 "컴퓨터에서 확인" 알림으로 넘긴다.
+  (`true`일 때만 자동 허용, 필드가 없으면 false)로 대체하는 것과, 자동 허용 모드가 위험하지 않은 요청을 허용하는 것은 의도된 동작이다(STATUS.md "자동 허용 모드").
+- `HIGH_RISK_*_PATTERNS`를 빼거나 좁히는 변경, "항상 허용" 기억의 일치 기준(Bash는 명령 전체, Write·Edit는 입력 전체 JSON)을
+  넓히거나 고위험 요청의 allowlist 건너뛰기를 없애는 변경, `ExitPlanMode`를 폰 승인 대상으로 바꾸는 변경은 P1. 안전한 경로: 애매하면 "컴퓨터에서 확인" 알림으로 넘긴다.
 - 페어링 코드·토픽 이름, 공유기·DDNS 주소, WOL 비밀번호가 코드·문서·로그에 들어가면 P0. 토픽을 아는 사람은
   승인 응답을 위조할 수 있고, 데몬이 켜져 있으면 PC에서 Claude 세션을 시작할 수 있다. ntfy 메시지에 파일 내용·환경 변수가 섞이면 P1.
-- `android/debug.keystore`·서명 설정을 바꾸는 변경, 훅 안의 대기 시간이 `hook/setup.js`의 훅 타임아웃
+- `android/app/build.gradle.kts`의 서명 설정·`.github/workflows/build-apk.yml`의 서명 단계를 바꾸는 변경, 훅 안의 대기 시간이 `hook/setup.js`의 훅 타임아웃
   (PreToolUse 180초, Stop 600초)보다 길어지는 변경은 P1. 타임아웃에 잘리면 폰 응답·지시가 버려진다.
