@@ -8,6 +8,13 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # 비공개 릴리스 서명 키(README "서명된 릴리스 빌드 설정" 참고).
+      # GitHub 저장소 Settings → Secrets and variables → Actions에 등록한다.
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -19,17 +26,55 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # 2026-12-18: v3 기본값 `tools` 패키지가 Google 저장소에서 사라져 setup-android가 실패한다.
+          # compileSdk 34에 필요한 패키지만 명시한다.
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
-      - name: Build debug APK
+      - name: Decode release keystore
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          chmod 600 "$RUNNER_TEMP/release.keystore"
+
+      - name: Build signed release APK
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        working-directory: android
+        env:
+          CLAUDE_APPROVER_KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
+          CLAUDE_APPROVER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CLAUDE_APPROVER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CLAUDE_APPROVER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Verify signed release APK
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        working-directory: android
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed release APK
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-approver-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Notice: release signing key not configured
+        if: env.ANDROID_KEYSTORE_BASE64 == ''
+        run: echo "::notice::ANDROID_KEYSTORE_BASE64 secret is not set; skipped the signed release build and only building the debug test APK."
+
+      - name: Build debug APK (test only)
         working-directory: android
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload APK
+      - name: Upload debug APK (test only)
         uses: actions/upload-artifact@v4
         with:
           name: claude-approver-apk
